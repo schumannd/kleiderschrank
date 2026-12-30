@@ -1,15 +1,18 @@
-// Express router for the wardrobe. The host supplies authentication and mounts it under any path.
+// Express router for the wardrobe; mount it under any path. No sign-up: every device gets its own wardrobe.
 import express from 'express';
 import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, statfsSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import sharp from 'sharp';
 import { createAsk } from './ai.mjs';
+import { snapshot } from './backup.mjs';
 import { cleanItem, cleanOutfits, itemPrompt, itemSchema, outfitPrompt, outfitSchema } from './catalog.mjs';
+import { openDevices } from './devices.mjs';
+import { LIMITS, fairQueue, openBudget } from './limits.mjs';
 import { ensureModel } from './model.mjs';
 import { openStore } from './store.mjs';
 import { makeTexture } from './texture.mjs';
@@ -32,53 +35,68 @@ export function cutoutImage(model, input, output) {
 const forModel = (cutout, output) => sharp(cutout).flatten({ background: '#fff' })
   .resize(768, 768, { fit: 'inside' }).jpeg({ quality: 85 }).toFile(output);
 
-export function wardrobe({ dataDir, account, ask = createAsk(), cutout, selfTest = false }) {
+// `account` names the host site's signed-in user, if there is one. It is optional.
+export function wardrobe({ dataDir, account = () => undefined, ask = createAsk(), cutout, selfTest = false, limits = LIMITS }) {
   mkdirSync(dataDir, { recursive: true, mode: 0o700 });
   const model = join(dataDir, 'models/isnet-general-use.onnx');
   const remove = cutout ?? (async (input, output) => cutoutImage(await ensureModel(model), input, output));
   const stores = new Map();
-  const storeFor = id => {
-    const key = createHash('sha256').update(String(id)).digest('hex').slice(0, 24);
-    if (!stores.has(key)) {
-      const store = openStore(join(dataDir, 'accounts', key));
-      // Anything still "processing" was cut off by a restart.
-      for (const item of store.data.items) if (item.status === 'processing') Object.assign(item, { status: 'error', error: 'Unterbrochen – bitte neu verarbeiten.' });
-      stores.set(key, store);
+  const identify = openDevices(dataDir);
+  const budget = openBudget(limits);
+  const dirOf = id => join(dataDir, 'accounts', createHash('sha256').update(String(id)).digest('hex').slice(0, 24));
+  const storeFor = ({ id, trusted }) => {
+    const dir = dirOf(id);
+    let store = stores.get(dir);
+    if (!store) {
+      store = Object.assign(openStore(dir), { trusted });
+      // Visitors who have saved nothing are not remembered.
+      if (existsSync(dir)) stores.set(dir, store);
+      // Anything still "processing" was cut off by a restart: queue it again.
+      for (const item of store.data.items) if (item.status === 'processing') process_(store, item);
     }
-    return stores.get(key);
+    store.trusted = trusted;
+    return store;
   };
 
-  // Photos are processed one at a time: the server is small.
-  let queue = Promise.resolve();
-  const enqueue = job => (queue = queue.then(job).catch(e => console.error(`wardrobe: ${e.message}`)));
+  // Cut-outs run one at a time (the server is small); the slower AI calls run two at a time beside them.
+  const cpu = fairQueue(1), ai = fairQueue(2);
 
-  async function process_(store, item) {
+  function process_(store, item) {
     const alive = () => store.data.items.includes(item);
     const step = name => { item.step = name; store.save(); };
-    try {
+    const stage = job => async () => {
       if (!alive()) return;
+      try { await job(); } catch (e) {
+        console.error(`wardrobe: processing failed: ${e.message.slice(0, 500)}`);
+        if (!alive()) return;
+        Object.assign(item, { status: 'error', step: undefined, error: 'Verarbeitung fehlgeschlagen.' });
+        store.save();
+      }
+    };
+    cpu(store.dir, stage(async () => {
       step('cutout');
       await remove(store.image(item.id, 'photo'), store.image(item.id, 'cutout'));
       if (!alive()) return;
       step('analyze');
-      const preview = store.image(item.id, 'preview').replace(/png$/, 'jpg');
-      try {
-        await forModel(store.image(item.id, 'cutout'), preview);
-        Object.assign(item, cleanItem(await ask({ prompt: itemPrompt, images: [preview], schema: itemSchema })));
-        delete item.warning;
-      } catch (e) {
-        console.error(`wardrobe: analysis failed: ${e.message.slice(0, 500)}`);
-        item.warning = 'Die KI-Analyse ist fehlgeschlagen. Bitte Angaben selbst eintragen oder neu verarbeiten.';
-      } finally { rmSync(preview, { force: true }); }
-      if (!alive()) return;
-      step('texture');
-      await makeTexture(store.image(item.id, 'cutout'), store.image(item.id, 'texture'), item);
-      Object.assign(item, { status: 'ready', step: undefined, error: undefined, updated: Date.now() });
-    } catch (e) {
-      console.error(`wardrobe: processing failed: ${e.message.slice(0, 500)}`);
-      Object.assign(item, { status: 'error', step: undefined, error: 'Verarbeitung fehlgeschlagen.' });
-    }
-    store.save();
+      ai(store.dir, stage(async () => {
+        const preview = store.image(item.id, 'preview').replace(/png$/, 'jpg');
+        try {
+          if (!store.trusted && !budget('ai')) throw new Error('daily AI budget used up');
+          await forModel(store.image(item.id, 'cutout'), preview);
+          Object.assign(item, cleanItem(await ask({ prompt: itemPrompt, images: [preview], schema: itemSchema, trusted: store.trusted })));
+          delete item.warning;
+        } catch (e) {
+          console.error(`wardrobe: analysis failed: ${e.message.slice(0, 500)}`);
+          item.warning = 'Die KI-Analyse ist fehlgeschlagen. Bitte Angaben selbst eintragen oder später neu verarbeiten.';
+        } finally { rmSync(preview, { force: true }); }
+        if (!alive()) return;
+        step('texture');
+        await makeTexture(store.image(item.id, 'cutout'), store.image(item.id, 'texture'), item);
+        if (!alive()) return;
+        Object.assign(item, { status: 'ready', step: undefined, error: undefined, updated: Date.now() });
+        store.save();
+      }));
+    }));
   }
 
   const router = express.Router();
@@ -101,9 +119,7 @@ export function wardrobe({ dataDir, account, ask = createAsk(), cutout, selfTest
   const api = express.Router();
   api.use(express.json({ limit: '15mb' }));
   api.use((req, res, next) => {
-    const id = account(req);
-    if (!id) return res.status(401).json({ error: 'Bitte mit deinem Passkey anmelden.' });
-    req.store = storeFor(id);
+    req.store = storeFor(identify(req, res, account(req), id => existsSync(dirOf(id))));
     next();
   });
   const find = req => {
@@ -113,12 +129,26 @@ export function wardrobe({ dataDir, account, ask = createAsk(), cutout, selfTest
   };
   const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 
+  const spend = (req, kind, message) => {
+    if (!req.store.trusted && !budget(kind, req.ip)) throw fail(message, 429);
+  };
+  const spendPhoto = req => spend(req, 'photos', 'Für heute sind es genug Fotos – morgen geht es weiter.');
+
   api.get('/state', (req, res) => res.json(req.store.data));
   api.post('/items', async (req, res) => {
     const { store } = req;
     if (typeof req.body?.image !== 'string') throw fail('Kein Bild.');
-    if (store.data.items.length >= 1000) throw fail('Der Schrank ist voll (1000 Teile).', 409);
+    const room = store.trusted ? 1000 : limits.itemsPerWardrobe;
+    if (store.data.items.length >= room) throw fail(`Der Schrank ist voll (${room} Teile).`, 409);
+    if (!store.trusted) {
+      const disk = statfsSync(dataDir);
+      if (disk.bavail * disk.bsize < limits.minFreeBytes) throw fail('Der Server hat gerade keinen Platz mehr.', 507);
+      if (!existsSync(store.dir)) spend(req, 'wardrobes', 'Gerade können keine neuen Schränke angelegt werden.');
+    }
+    spendPhoto(req);
     const id = randomUUID();
+    store.ready();
+    stores.set(store.dir, store);
     try {
       await sharp(Buffer.from(req.body.image, 'base64'), { limitInputPixels: 40e6 }).rotate()
         .resize(1600, 1600, { fit: 'inside', withoutEnlargement: true }).flatten({ background: '#fff' })
@@ -127,7 +157,7 @@ export function wardrobe({ dataDir, account, ask = createAsk(), cutout, selfTest
     const item = { id, name: 'Neues Teil', category: 'accessory', status: 'processing', step: 'queued', created: Date.now(), updated: Date.now() };
     store.data.items.unshift(item);
     store.save();
-    enqueue(() => process_(store, item));
+    process_(store, item);
     res.status(202).json(item);
   });
   api.patch('/items/:id', async (req, res) => {
@@ -144,9 +174,10 @@ export function wardrobe({ dataDir, account, ask = createAsk(), cutout, selfTest
   api.post('/items/:id/process', (req, res) => {
     const item = find(req);
     if (item.status !== 'processing') {
+      spendPhoto(req);
       Object.assign(item, { status: 'processing', step: 'queued', error: undefined, updated: Date.now() });
       req.store.save();
-      enqueue(() => process_(req.store, item));
+      process_(req.store, item);
     }
     res.status(202).json(item);
   });
@@ -174,10 +205,12 @@ export function wardrobe({ dataDir, account, ask = createAsk(), cutout, selfTest
     const items = store.data.items.filter(i => i.status === 'ready');
     if (items.length < 2) throw fail('Füge zuerst mindestens zwei Kleidungsstücke hinzu.', 409);
     if (busy.has(store.dir)) throw fail('Es wird schon ein Vorschlag erstellt.', 429);
+    spend(req, 'suggestions', 'Für heute sind es genug Vorschläge.');
+    if (!store.trusted && !budget('ai')) throw fail('Die KI macht für heute Pause.', 429);
     busy.add(store.dir);
     try {
       const wish = String(req.body?.wish ?? '').slice(0, 300);
-      const result = await ask({ prompt: outfitPrompt(items.slice(0, 400), wish), schema: outfitSchema })
+      const result = await ask({ prompt: outfitPrompt(items.slice(0, 400), wish), schema: outfitSchema, trusted: store.trusted })
         .catch(e => { console.error(`wardrobe: suggestion failed: ${e.message.slice(0, 500)}`); throw fail('Die KI ist gerade nicht erreichbar.', 503); });
       const outfits = cleanOutfits(result, items);
       if (!outfits.length) throw fail('Kein passendes Outfit gefunden.', 409);
@@ -206,7 +239,7 @@ export function wardrobe({ dataDir, account, ask = createAsk(), cutout, selfTest
   router.use('/api', api);
 
   // Proves on the real server that model and AI work; the result shows up in /health.
-  if (selfTest) enqueue(async () => {
+  if (selfTest) cpu('self-test', async () => {
     const file = join(dataDir, 'selftest.json');
     try { const last = JSON.parse(readFileSync(file, 'utf8')); if (last.version === version && last.cutout === 'ok' && last.ai === 'ok') return void (health = { ok: true, ...last }); } catch {}
     const result = { version, cutout: 'running', ai: 'pending' };
@@ -228,6 +261,10 @@ export function wardrobe({ dataDir, account, ask = createAsk(), cutout, selfTest
     health = { ok: true, ...result };
     writeFileSync(file, JSON.stringify(result), { mode: 0o600 });
   });
+
+  const backUp = () => { try { snapshot(dataDir); } catch (e) { console.error(`wardrobe: backup failed: ${e.message}`); } };
+  backUp();
+  setInterval(backUp, 3600000).unref();
 
   return router;
 }

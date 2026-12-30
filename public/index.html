@@ -13,14 +13,11 @@
 <body>
 <header><h1>Kleiderschrank</h1></header>
 <p id="notice" role="status" aria-live="polite" hidden></p>
-<section id="gate" hidden>
-  <p>Dein Schrank ist privat.</p>
-  <button class="primary" id="unlock">Mit Passkey anmelden</button>
-</section>
 <main id="app" hidden>
   <section id="closet" class="tab">
     <label class="primary upload">＋ Fotos hinzufügen<input id="add" type="file" accept="image/*" multiple></label>
     <p class="hint">Am besten: ein Teil pro Foto, flach ausgebreitet, von oben, mit ruhigem Hintergrund.</p>
+    <p class="hint">Ohne Anmeldung: Dein Schrank gehört zu diesem Gerät (Cookie). Fotos werden auf dem Server gespeichert und von einer KI analysiert.</p>
     <div id="filters" class="chips"></div>
     <div id="items" class="grid"></div>
   </section>

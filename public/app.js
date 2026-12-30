@@ -8,39 +8,20 @@ const el = (tag, props = {}, ...children) => { const node = Object.assign(docume
 const image = (item, kind = 'cutout') => `api/items/${item.id}/${kind}?v=${item.updated}`;
 const byId = id => state.items.find(i => i.id === id);
 
-function notice(message = '') { $('notice').textContent = message?.message ?? message; $('notice').hidden = !message; if (message) setTimeout(() => { $('notice').hidden = true; }, 6000); }
+let hideNotice;
+function notice(message = '') { clearTimeout(hideNotice); $('notice').textContent = message?.message ?? message; $('notice').hidden = !message; if (message) hideNotice = setTimeout(() => { $('notice').hidden = true; }, 6000); }
 
 async function api(path, body, method = body ? 'POST' : 'GET') {
   const response = await fetch(`api/${path}`, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body && JSON.stringify(body) });
   const data = await response.json().catch(() => ({}));
-  if (response.status === 401) gate();
-  if (!response.ok) throw new Error(data.error || 'Verbindung fehlgeschlagen.');
+  if (!response.ok) throw Object.assign(new Error(data.error || 'Verbindung fehlgeschlagen.'), { status: response.status });
   return data;
 }
-
-// Sign-in uses the passkey endpoints of the host site.
-function gate() {
-  $('gate').hidden = false; $('app').hidden = true;
-  if (!window.SimpleWebAuthnBrowser) document.head.append(el('script', { src: '/vendor/index.umd.min.js' }));
-}
-async function host(path, body) {
-  const response = await fetch(`/api/auth/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.error || 'Anmeldung fehlgeschlagen.');
-  return data;
-}
-$('unlock').onclick = async () => {
-  try {
-    const optionsJSON = await host('login/options', {});
-    await host('login/verify', await window.SimpleWebAuthnBrowser.startAuthentication({ optionsJSON }));
-    await refresh();
-  } catch (e) { notice(e); }
-};
 
 async function refresh() {
   clearTimeout(timer);
   state = await api('state');
-  $('gate').hidden = true; $('app').hidden = false;
+  $('app').hidden = false;
   render();
   if (state.items.some(i => i.status === 'processing')) timer = setTimeout(() => refresh().catch(notice), 2500);
 }
@@ -68,7 +49,8 @@ function render() {
 
 // Upload, downscaled in the browser (this also converts HEIC where the browser can read it).
 async function downscale(file) {
-  const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' })
+    .catch(() => { throw new Error('Dieses Bildformat kann ich nicht lesen.'); });
   const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
   const canvas = el('canvas', { width: Math.round(bitmap.width * scale), height: Math.round(bitmap.height * scale) });
   const context = canvas.getContext('2d');
@@ -76,15 +58,28 @@ async function downscale(file) {
   context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
   return canvas.toDataURL('image/jpeg', .9).split(',')[1];
 }
-$('add').onchange = async () => {
-  const files = [...$('add').files];
-  $('add').value = '';
-  for (const [n, file] of files.entries()) {
-    try { notice(`Lade Foto ${n + 1} von ${files.length} hoch …`); await api('items', { image: await downscale(file) }); await refresh(); }
-    catch (e) { notice(`${file.name}: ${e.message}`); return; }
+// Bulk upload: one after another; a broken file is reported at the end and does not stop the rest.
+const pending = [];
+let uploading = false, sent = 0;
+async function upload() {
+  if (uploading) return;
+  uploading = true;
+  const failed = [];
+  while (pending.length) {
+    const file = pending.shift();
+    notice(`Lade Foto ${++sent} von ${sent + pending.length} hoch …`);
+    try { await api('items', { image: await downscale(file) }); await refresh(); }
+    catch (e) {
+      failed.push(`${file.name}: ${e.message}`);
+      // A limit applies to every further file as well.
+      if ([409, 429, 507].includes(e.status)) { failed.push(...pending.map(f => f.name)); pending.length = 0; }
+    }
   }
-  notice();
-};
+  uploading = false; sent = 0;
+  notice(failed.length ? `${failed.length} nicht hochgeladen. ${failed[0]}` : '');
+}
+$('add').onchange = () => { pending.push(...$('add').files); $('add').value = ''; upload(); };
+addEventListener('beforeunload', e => { if (uploading) e.preventDefault(); });
 
 // Detail dialog
 function open(item) { current = item.id; view = item.status === 'ready' ? 'cutout' : 'photo'; showDetail(true); $('detail').showModal(); }
@@ -198,4 +193,4 @@ function show(tab) {
 }
 for (const button of document.querySelectorAll('nav button')) button.onclick = () => show(button.dataset.tab);
 
-refresh().catch(e => { if ($('gate').hidden) notice(e); });
+refresh().catch(notice);

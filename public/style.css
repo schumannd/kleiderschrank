@@ -14,7 +14,6 @@ button:disabled{opacity:.5}
 .upload input{position:absolute;opacity:0;width:1px;height:1px}
 .hint{color:#6d675e;font-size:.85rem}
 #notice{background:#fff3cd;padding:10px 14px;border-radius:10px;position:sticky;top:6px;z-index:2}
-#gate{text-align:center;padding-top:20vh}
 .chips{display:flex;gap:6px;overflow-x:auto;padding-bottom:8px}
 .chips button{white-space:nowrap;padding:6px 12px;border-radius:20px}
 .chips button.on{background:var(--ink);color:#fff}
