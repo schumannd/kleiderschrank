@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#f6f3ee">
+<meta name="theme-color" content="#f6f3ee" media="(prefers-color-scheme:light)">
+<meta name="theme-color" content="#1b1a18" media="(prefers-color-scheme:dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Kleiderschrank</title>
 <link rel="stylesheet" href="style.css">
@@ -12,63 +13,102 @@
 </head>
 <body>
 <header><h1>Kleiderschrank</h1></header>
-<p id="notice" role="status" aria-live="polite" hidden></p>
+<div id="boot"><p id="boot-text" role="status">Dein Schrank wird geöffnet …</p><button id="boot-retry" class="primary" hidden>Erneut versuchen</button></div>
 <main id="app" hidden>
   <section id="closet" class="tab">
-    <label class="primary upload">＋ Fotos hinzufügen<input id="add" type="file" accept="image/*" multiple></label>
-    <p class="hint">Am besten: ein Teil pro Foto, flach ausgebreitet, von oben, mit ruhigem Hintergrund.</p>
-    <p class="hint">Ohne Anmeldung: Dein Schrank gehört zu diesem Gerät (Cookie). Fotos werden auf dem Server gespeichert und von einer KI analysiert.</p>
-    <div id="filters" class="chips"></div>
+    <div id="welcome" hidden>
+      <h2>Dein Schrank auf dem Handy</h2>
+      <ol>
+        <li><b>Fotografieren:</b> ein Teil pro Foto, flach ausgebreitet, von oben, ruhiger Hintergrund. Gern viele auf einmal.</li>
+        <li><b>Kurz warten:</b> Der Hintergrund verschwindet, Name und Kategorie trägt die KI ein.</li>
+        <li><b>Kombinieren:</b> Teile an der 3D-Figur anprobieren oder dir Outfits vorschlagen lassen.</li>
+      </ol>
+    </div>
+    <div class="add">
+      <label class="primary upload">＋ Fotos hinzufügen<input id="add" type="file" accept="image/*" multiple></label>
+      <label class="upload camera">Kamera<input id="camera" type="file" accept="image/*" capture="environment"></label>
+    </div>
+    <div id="jobs" hidden></div>
+    <div id="browse">
+      <input id="search" type="search" placeholder="Suchen, z. B. blau oder Wolle" aria-label="Schrank durchsuchen" enterkeyhint="search">
+      <div id="filters" class="chips" role="group" aria-label="Kategorie"></div>
+    </div>
+    <div id="review" hidden>
+      <p>Diese Teile wurden nicht richtig erkannt. Tippe eines an, um die Angaben selbst einzutragen, oder lass sie neu verarbeiten.</p>
+      <button id="redo-all">Alle neu verarbeiten</button>
+    </div>
     <div id="items" class="grid"></div>
+    <p id="nothing" class="hint" hidden>Nichts gefunden.</p>
+    <p class="hint privacy">Ohne Anmeldung: Dein Schrank gehört zu diesem Gerät. Löschst du die Cookies dieses Browsers, ist er weg. Fotos werden auf dem Server gespeichert und von einer KI analysiert.</p>
   </section>
   <section id="fitting" class="tab" hidden>
-    <div id="stage"></div>
+    <div id="stage"><p id="stage-status" role="status">3D-Figur wird geladen …</p><button id="export" hidden>3D-Modell laden</button></div>
+    <div id="slots" class="chips" role="group" aria-label="Kategorie"></div>
+    <div id="rack" class="strip"></div>
+    <div id="rack-empty" hidden><p>Hier ziehst du der Figur deine Kleidung an. Dafür braucht dein Schrank zuerst ein paar Teile.</p><button class="primary" data-go="closet">Fotos hinzufügen</button></div>
     <div class="actions">
-      <button id="save-outfit" class="primary">Outfit speichern</button>
-      <button id="export">3D-Modell (GLB)</button>
       <button id="undress">Ausziehen</button>
+      <button id="save-outfit" class="primary">Outfit speichern</button>
     </div>
-    <div id="slots"></div>
   </section>
   <section id="outfits" class="tab" hidden>
     <form id="ask">
-      <input id="wish" maxlength="300" placeholder="Anlass, Wetter, Stimmung … z. B. Büro, 8 °C, Regen" aria-label="Wunsch">
-      <button class="primary" id="suggest">KI fragen</button>
+      <h2><label for="wish">Was hast du vor?</label></h2>
+      <input id="wish" maxlength="300" placeholder="z. B. Büro, 8 °C, Regen" enterkeyhint="go" autocomplete="off">
+      <div id="ideas" class="chips"></div>
+      <button class="primary" id="suggest">Outfits vorschlagen</button>
+      <p id="suggest-hint" class="hint" hidden>Für Vorschläge braucht dein Schrank mindestens zwei fertige Teile.</p>
     </form>
+    <div id="thinking" class="card" role="status" hidden>Die KI stellt Outfits aus deinen Teilen zusammen. Das kann eine Minute dauern.</div>
     <div id="suggestions"></div>
     <h2>Gespeichert</h2>
+    <p id="saved-empty" class="hint">Noch keine Outfits. Speichere einen Vorschlag oder stelle in der Anprobe selbst eines zusammen.</p>
     <div id="saved"></div>
   </section>
-  <nav>
-    <button data-tab="closet" class="on">Schrank</button>
-    <button data-tab="fitting">Anprobe</button>
-    <button data-tab="outfits">Outfits</button>
+  <nav aria-label="Bereiche">
+    <button data-go="closet"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7l9 6c1.2.8.7 2.5-.7 2.5H3.7c-1.4 0-1.9-1.7-.7-2.5l9-6"/></svg>Schrank</button>
+    <button data-go="fitting"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="4.5" r="2.5"/><path d="M12 9c-3 0-5 1-5 3v4h2.5v6h5v-6H17v-4c0-2-2-3-5-3z"/></svg>Anprobe</button>
+    <button data-go="outfits"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3 2.5 6.5 4.5 11 7 10v11h10V10l2.5 1 2-4.5L16 3c-1 3-7 3-8 0z"/></svg>Outfits</button>
   </nav>
 </main>
-<dialog id="detail">
-  <div class="views chips"></div>
-  <img id="picture" alt="">
-  <p id="detail-status"></p>
+<dialog id="detail" aria-labelledby="position">
+  <div class="bar"><button type="button" id="previous" aria-label="Voriges Teil">‹</button><b id="position"></b><button type="button" id="next" aria-label="Nächstes Teil">›</button></div>
   <form id="edit">
-    <label>Name<input name="name" maxlength="60"></label>
-    <label>Kategorie<select name="category"></select></label>
-    <label>Ärmel<select name="sleeve"><option value="none">ohne</option><option value="short">kurz</option><option value="long">lang</option></select></label>
-    <label>Länge<select name="length"><option value="short">kurz</option><option value="knee">knielang</option><option value="long">lang</option></select></label>
-    <label>Art<input name="subcategory"></label>
-    <label>Farben<input name="colors"></label>
-    <label>Muster<input name="pattern"></label>
-    <label>Material<input name="material"></label>
-    <label>Stichworte<input name="tags"></label>
-    <label>Förmlichkeit (1–5)<input name="formality" type="number" min="1" max="5"></label>
-    <label>Wärme (1–5)<input name="warmth" type="number" min="1" max="5"></label>
-    <div class="actions">
-      <button class="primary" value="save">Speichern</button>
-      <button type="button" id="wear">Anprobieren</button>
-      <button type="button" id="redo">Neu verarbeiten</button>
-      <button type="button" id="remove" class="danger">Löschen</button>
-      <button type="button" id="close">Schließen</button>
+    <div class="scroll">
+      <img id="picture" alt="">
+      <div class="views chips"></div>
+      <p id="detail-status" role="status"></p>
+      <label>Name<input name="name" maxlength="60" autocomplete="off" enterkeyhint="done"></label>
+      <label>Kategorie<select name="category"></select></label>
+      <label>Ärmel<select name="sleeve"><option value="none">ohne</option><option value="short">kurz</option><option value="long">lang</option></select></label>
+      <label>Länge<select name="length"><option value="short">kurz</option><option value="knee">knielang</option><option value="long">lang</option></select></label>
+      <details>
+        <summary>Weitere Angaben</summary>
+        <label>Art<input name="subcategory" maxlength="60"></label>
+        <label>Farben<input name="colors" placeholder="mit Komma trennen"></label>
+        <label>Muster<input name="pattern" maxlength="60"></label>
+        <label>Material<input name="material" maxlength="60"></label>
+        <label>Stichworte<input name="tags" placeholder="mit Komma trennen"></label>
+        <label>Anlass<select name="formality"><option value="1">sehr leger</option><option value="2">leger</option><option value="3">gepflegt</option><option value="4">schick</option><option value="5">festlich</option></select></label>
+        <label>Wärme<select name="warmth"><option value="1">sehr leicht</option><option value="2">leicht</option><option value="3">mittel</option><option value="4">warm</option><option value="5">sehr warm</option></select></label>
+      </details>
+      <div class="actions">
+        <button type="button" id="redo">Neu verarbeiten</button>
+        <a id="texture" class="button">Textur laden</a>
+        <button type="button" id="remove" class="danger">Löschen</button>
+      </div>
     </div>
+    <div class="bar foot"><button type="button" id="wear">Anprobieren</button><button class="primary">Fertig</button></div>
   </form>
 </dialog>
+<dialog id="question" aria-labelledby="question-title">
+  <form method="dialog">
+    <h2 id="question-title"></h2>
+    <p id="question-text"></p>
+    <input id="question-input" maxlength="80" aria-labelledby="question-title" autocomplete="off" enterkeyhint="done">
+    <div class="actions"><button type="button" id="question-cancel">Abbrechen</button><button id="question-ok" value="ok"></button></div>
+  </form>
+</dialog>
+<div id="notice" popover="manual"><span role="status" aria-live="polite"></span><button type="button" hidden></button></div>
 </body>
 </html>

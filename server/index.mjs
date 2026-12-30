@@ -2,7 +2,7 @@
 import express from 'express';
 import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, rmSync, statfsSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, statfsSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -112,6 +112,8 @@ export function wardrobe({ dataDir, account = () => undefined, ask = createAsk()
     if (!req.originalUrl.split('?')[0].endsWith('/')) return res.redirect(308, `${req.baseUrl}/`);
     res.type('html').send(page());
   });
+  // 2 MB of 3D library: phones may keep it and only ask whether it changed.
+  router.use('/vendor', (_req, res, next) => { res.set('Cache-Control', 'no-cache'); next(); });
   router.use('/vendor/three/build', express.static(join(threeRoot, 'build')));
   router.use('/vendor/three/examples/jsm', express.static(join(threeRoot, 'examples/jsm')));
   router.use(express.static(join(root, 'public'), { index: false }));
@@ -187,13 +189,21 @@ export function wardrobe({ dataDir, account = () => undefined, ask = createAsk()
     data.items.splice(data.items.indexOf(item), 1);
     for (const outfit of data.outfits) outfit.items = outfit.items.filter(id => id !== item.id);
     data.outfits = data.outfits.filter(o => o.items.length);
-    for (const kind of ['photo', 'cutout', 'texture']) rmSync(image(item.id, kind), { force: true });
+    for (const kind of ['photo', 'cutout', 'texture', 'thumb']) rmSync(image(item.id, kind), { force: true });
     save();
     res.json({ ok: true });
   });
-  api.get('/items/:id/:kind', (req, res) => {
+  // Lists show many pieces at once, so they get a small copy of the cutout, made when first needed.
+  const thumb = async (source, target, wanted) => {
+    if (existsSync(target) && statSync(target).mtimeMs >= statSync(source).mtimeMs) return;
+    const small = await sharp(source).resize(320, 320, { fit: 'inside', withoutEnlargement: true }).png().toBuffer();
+    if (wanted()) writeFileSync(target, small, { mode: 0o600 }); // The piece may have been deleted meanwhile.
+  };
+  api.get('/items/:id/:kind', async (req, res) => {
     const item = find(req);
-    if (!['photo', 'cutout', 'texture'].includes(req.params.kind)) throw fail('Nicht gefunden.', 404);
+    if (req.params.kind === 'thumb' && existsSync(req.store.image(item.id, 'cutout')))
+      await thumb(req.store.image(item.id, 'cutout'), req.store.image(item.id, 'thumb'), () => req.store.data.items.includes(item));
+    if (!['photo', 'cutout', 'texture', 'thumb'].includes(req.params.kind)) throw fail('Nicht gefunden.', 404);
     const path = resolve(req.store.image(item.id, req.params.kind));
     if (!existsSync(path)) throw fail('Nicht gefunden.', 404);
     res.sendFile(path, { dotfiles: 'allow', cacheControl: false, headers: { 'Cache-Control': 'private, max-age=31536000' } });

@@ -101,7 +101,7 @@ test('upload, process, correct, suggest, save and delete; devices stay separate'
       await new Promise(done => setTimeout(done, 50));
     }
     assert.deepEqual(items.map(x => [x.status, x.category]), [['ready', 'top'], ['ready', 'top']]);
-    for (const kind of ['photo', 'cutout', 'texture']) assert.equal((await get(`api/items/${ids[0]}/${kind}`)).status, 200);
+    for (const kind of ['photo', 'cutout', 'texture', 'thumb']) assert.equal((await get(`api/items/${ids[0]}/${kind}`)).status, 200);
     assert.equal((await call(`api/items/${ids[0]}/texture`, undefined, 'GET', device())).status, 404);
     // Signing in on the host later does not swap a filled anonymous wardrobe away.
     assert.equal((await call('api/state', undefined, 'GET', mine, 'david')).data.items.length, 2);
@@ -111,6 +111,7 @@ test('upload, process, correct, suggest, save and delete; devices stay separate'
     assert.equal((await call('api/outfits', outfits[0])).status, 201);
     for (const id of ids) await call(`api/items/${id}`, undefined, 'DELETE');
     assert.deepEqual((await call('api/state')).data, { items: [], outfits: [] });
+    assert.deepEqual(readdirSync(join(dir, 'accounts')).flatMap(a => readdirSync(join(dir, 'accounts', a, 'images'))), [], 'deleting leaves no image behind');
     // A device first seen signed in keeps that user's wardrobe after the sign-in ends.
     const phone = device();
     await call('api/state', undefined, 'GET', phone, 'owner');

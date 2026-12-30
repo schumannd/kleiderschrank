@@ -159,7 +159,7 @@ export function createStage(container, textureUrl) {
       }));
       if (mine !== turn) return;
       worn.traverse(o => { o.geometry?.dispose(); o.material?.map?.dispose(); o.material?.dispose(); });
-      worn.clear(); worn.add(...meshes); resize();
+      worn.clear(); if (meshes.length) worn.add(...meshes); resize();
     },
     async exportGlb() {
       return new Blob([await new GLTFExporter().parseAsync(figure, { binary: true })], { type: 'model/gltf-binary' });
