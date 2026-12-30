@@ -1,0 +1,24 @@
+{
+  "name": "kleiderschrank",
+  "version": "0.2.0",
+  "description": "Private wardrobe: background removal, AI tagging, 3D try-on textures and outfit suggestions.",
+  "type": "module",
+  "exports": "./server/index.mjs",
+  "files": [
+    "server",
+    "public"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node server/dev.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "express": "^5.1.0",
+    "onnxruntime-node": "~1.23.2",
+    "sharp": "^0.35.6",
+    "three": "^0.188.0"
+  }
+}

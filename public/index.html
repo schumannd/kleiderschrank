@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f6f3ee">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Kleiderschrank</title>
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{{IMPORT_MAP}}</script>
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header><h1>Kleiderschrank</h1></header>
+<p id="notice" role="status" aria-live="polite" hidden></p>
+<section id="gate" hidden>
+  <p>Dein Schrank ist privat.</p>
+  <button class="primary" id="unlock">Mit Passkey anmelden</button>
+</section>
+<main id="app" hidden>
+  <section id="closet" class="tab">
+    <label class="primary upload">＋ Fotos hinzufügen<input id="add" type="file" accept="image/*" multiple></label>
+    <p class="hint">Am besten: ein Teil pro Foto, flach ausgebreitet, von oben, mit ruhigem Hintergrund.</p>
+    <div id="filters" class="chips"></div>
+    <div id="items" class="grid"></div>
+  </section>
+  <section id="fitting" class="tab" hidden>
+    <div id="stage"></div>
+    <div class="actions">
+      <button id="save-outfit" class="primary">Outfit speichern</button>
+      <button id="export">3D-Modell (GLB)</button>
+      <button id="undress">Ausziehen</button>
+    </div>
+    <div id="slots"></div>
+  </section>
+  <section id="outfits" class="tab" hidden>
+    <form id="ask">
+      <input id="wish" maxlength="300" placeholder="Anlass, Wetter, Stimmung … z. B. Büro, 8 °C, Regen" aria-label="Wunsch">
+      <button class="primary" id="suggest">KI fragen</button>
+    </form>
+    <div id="suggestions"></div>
+    <h2>Gespeichert</h2>
+    <div id="saved"></div>
+  </section>
+  <nav>
+    <button data-tab="closet" class="on">Schrank</button>
+    <button data-tab="fitting">Anprobe</button>
+    <button data-tab="outfits">Outfits</button>
+  </nav>
+</main>
+<dialog id="detail">
+  <div class="views chips"></div>
+  <img id="picture" alt="">
+  <p id="detail-status"></p>
+  <form id="edit">
+    <label>Name<input name="name" maxlength="60"></label>
+    <label>Kategorie<select name="category"></select></label>
+    <label>Ärmel<select name="sleeve"><option value="none">ohne</option><option value="short">kurz</option><option value="long">lang</option></select></label>
+    <label>Länge<select name="length"><option value="short">kurz</option><option value="knee">knielang</option><option value="long">lang</option></select></label>
+    <label>Art<input name="subcategory"></label>
+    <label>Farben<input name="colors"></label>
+    <label>Muster<input name="pattern"></label>
+    <label>Material<input name="material"></label>
+    <label>Stichworte<input name="tags"></label>
+    <label>Förmlichkeit (1–5)<input name="formality" type="number" min="1" max="5"></label>
+    <label>Wärme (1–5)<input name="warmth" type="number" min="1" max="5"></label>
+    <div class="actions">
+      <button class="primary" value="save">Speichern</button>
+      <button type="button" id="wear">Anprobieren</button>
+      <button type="button" id="redo">Neu verarbeiten</button>
+      <button type="button" id="remove" class="danger">Löschen</button>
+      <button type="button" id="close">Schließen</button>
+    </div>
+  </form>
+</dialog>
+</body>
+</html>
